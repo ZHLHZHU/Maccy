@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   measure:
-    runs-on: macos-26
+    runs-on: xcode-27
     strategy:
       fail-fast: false
       matrix:
@@ -22,7 +22,7 @@ jobs:
           echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
           xcodebuild -version
           set -o pipefail
-          xcodebuild -project Maccy.xcodeproj -scheme Maccy -configuration Release -destination 'platform=macOS,arch=arm64' -derivedDataPath "$RUNNER_TEMP/build" CODE_SIGNING_ALLOWED=NO build > "$RUNNER_TEMP/build.log" 2>&1 || { tail -100 "$RUNNER_TEMP/build.log"; exit 1; }
+          xcodebuild -project Maccy.xcodeproj -scheme Maccy -configuration Release -destination 'platform=macOS,arch=arm64' -derivedDataPath "$RUNNER_TEMP/build" CODE_SIGNING_ALLOWED=NO build > "$RUNNER_TEMP/build.log" 2>&1 || { grep -E "error:|While running pass|BUILD FAILED" "$RUNNER_TEMP/build.log" | head -80; exit 1; }
           app="$RUNNER_TEMP/build/Build/Products/Release/Maccy.app"
           codesign --force --deep --sign - "$app"
           ditto -c -k --keepParent "$app" "$RUNNER_TEMP/Maccy.zip"

@@ -27,7 +27,7 @@ jobs:
         run: |
           app="$RUNNER_TEMP/build/Build/Products/Release/Maccy.app"
           codesign --verify --deep --strict "$app"
-          codesign -d --entitlements - "$app" > "$RUNNER_TEMP/entitlements.plist"
+          codesign -d --xml --entitlements - "$app" > "$RUNNER_TEMP/entitlements.plist"
           test "$(plutil -extract com\\.apple\\.security\\.app-sandbox raw "$RUNNER_TEMP/entitlements.plist")" = true
           test "$(lipo -archs "$app/Contents/MacOS/Maccy")" = arm64
           staging="$RUNNER_TEMP/image"

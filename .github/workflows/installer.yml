@@ -38,6 +38,36 @@ jobs:
           hdiutil verify Maccy-arm64.dmg
           shasum -a 256 Maccy-arm64.dmg > Maccy-arm64.dmg.sha256
 
+      - name: Run the packaged app and check clipboard capture on the runner
+        run: |
+          volume="$RUNNER_TEMP/mounted"
+          mkdir "$volume"
+          hdiutil attach Maccy-arm64.dmg -mountpoint "$volume" -readonly -nobrowse
+          installed="$RUNNER_TEMP/installed/Maccy.app"
+          mkdir -p "$(dirname "$installed")"
+          ditto "$volume/Maccy.app" "$installed"
+          hdiutil detach "$volume"
+          "$installed/Contents/MacOS/Maccy" -SUEnableAutomaticChecks NO &
+          app_pid=$!
+          trap 'kill "$app_pid" 2>/dev/null || true' EXIT
+          db="$HOME/Library/Containers/org.p0deje.Maccy/Data/Library/Application Support/Maccy/Storage-v3.sqlite"
+          for attempt in {1..30}; do
+            kill -0 "$app_pid"
+            if [[ -f "$db" ]]; then break; fi
+            sleep 1
+          done
+          test -f "$db"
+          for attempt in {1..15}; do
+            kill -0 "$app_pid"
+            echo "maccy-installer-test-$attempt" | pbcopy
+            sleep 1
+            if [[ "$(sqlite3 -readonly "$db" "SELECT count(*) FROM ZHISTORYITEM WHERE ZTITLE LIKE 'maccy-installer-test-%';")" -gt 0 ]]; then
+              exit 0
+            fi
+          done
+          echo "Packaged app did not capture the test item" >&2
+          exit 1
+
       - uses: actions/upload-artifact@v4
         with:
           name: Maccy-arm64-installer

@@ -18,10 +18,12 @@ jobs:
           DEVELOPER_DIR: /Applications/Xcode_27.2.0.app/Contents/Developer
         run: |
           xcodebuild -version
+          # The fork uses an ad hoc signature without a Team ID for library validation.
           xcodebuild -project Maccy.xcodeproj -scheme Maccy -configuration Release \
             -destination 'platform=macOS,arch=arm64' -derivedDataPath "$RUNNER_TEMP/build" \
             'CODE_SIGN_IDENTITY[sdk=macosx*]=-' CODE_SIGN_IDENTITY=- \
-            CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= build
+            CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= \
+            ENABLE_HARDENED_RUNTIME=NO CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO build
 
       - name: Verify signature and create disk image
         run: |
@@ -38,7 +40,7 @@ jobs:
           hdiutil verify Maccy-arm64.dmg
           shasum -a 256 Maccy-arm64.dmg > Maccy-arm64.dmg.sha256
 
-      - name: Run the packaged app and check clipboard capture on the runner
+      - name: Launch the packaged app via LaunchServices and verify clipboard capture
         run: |
           volume="$RUNNER_TEMP/mounted"
           mkdir "$volume"
@@ -47,15 +49,16 @@ jobs:
           mkdir -p "$(dirname "$installed")"
           ditto "$volume/Maccy.app" "$installed"
           hdiutil detach "$volume"
-          "$installed/Contents/MacOS/Maccy" -SUEnableAutomaticChecks NO &
-          app_pid=$!
-          trap 'kill "$app_pid" 2>/dev/null || true' EXIT
+          executable="$installed/Contents/MacOS/Maccy"
+          find_app() { pgrep -f "^$executable( |$)"; }
+          trap 'if app_pid=$(find_app); then kill "$app_pid"; fi' EXIT
+          open -n -a "$installed" --args -SUEnableAutomaticChecks NO
           db="$HOME/Library/Containers/org.p0deje.Maccy/Data/Library/Application Support/Maccy/Storage-v3.sqlite"
           for attempt in {1..30}; do
-            kill -0 "$app_pid"
-            if [[ -f "$db" ]]; then break; fi
+            if [[ -f "$db" ]] && app_pid=$(find_app); then break; fi
             sleep 1
           done
+          app_pid=$(find_app)
           test -f "$db"
           for attempt in {1..15}; do
             kill -0 "$app_pid"

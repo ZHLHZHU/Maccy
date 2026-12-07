@@ -1,0 +1,47 @@
+name: Build macOS installer
+on:
+  push:
+    branches: [ci/disk-backed-installer]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build sandboxed Release app for Apple Silicon
+        env:
+          DEVELOPER_DIR: /Applications/Xcode_27.2.0.app/Contents/Developer
+        run: |
+          xcodebuild -version
+          xcodebuild -project Maccy.xcodeproj -scheme Maccy -configuration Release \
+            -destination 'platform=macOS,arch=arm64' -derivedDataPath "$RUNNER_TEMP/build" \
+            'CODE_SIGN_IDENTITY[sdk=macosx*]=-' CODE_SIGN_IDENTITY=- \
+            CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= build
+
+      - name: Verify signature and create disk image
+        run: |
+          app="$RUNNER_TEMP/build/Build/Products/Release/Maccy.app"
+          codesign --verify --deep --strict "$app"
+          codesign -d --entitlements - "$app" > "$RUNNER_TEMP/entitlements.plist"
+          test "$(plutil -extract com\\.apple\\.security\\.app-sandbox raw "$RUNNER_TEMP/entitlements.plist")" = true
+          test "$(lipo -archs "$app/Contents/MacOS/Maccy")" = arm64
+          staging="$RUNNER_TEMP/image"
+          mkdir "$staging"
+          ditto "$app" "$staging/Maccy.app"
+          ln -s /Applications "$staging/Applications"
+          hdiutil create -volname "Maccy" -srcfolder "$staging" -format UDZO Maccy-arm64.dmg
+          hdiutil verify Maccy-arm64.dmg
+          shasum -a 256 Maccy-arm64.dmg > Maccy-arm64.dmg.sha256
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Maccy-arm64-installer
+          path: |
+            Maccy-arm64.dmg
+            Maccy-arm64.dmg.sha256
+          if-no-files-found: error

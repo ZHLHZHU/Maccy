@@ -1,7 +1,8 @@
 """Run only on a disposable macOS Actions runner. Uses the system pasteboard."""
 import os, pathlib, re, sqlite3, statistics, subprocess, sys, time
 assert os.environ.get('GITHUB_ACTIONS') == 'true'
-exe, version = sys.argv[1:]
+exe, version = sys.argv[1:3]
+images = sys.argv[3:] == ["images"]
 p = subprocess.Popen([exe, '-SUEnableAutomaticChecks', 'NO'], stdout=subprocess.DEVNULL, stderr=open('/tmp/maccy-app.log','w'))
 def samples():
     values = []
@@ -19,16 +20,24 @@ try:
     db = pathlib.Path.home()/'Library/Application Support/Maccy'/name
     if not db.exists(): db = next((pathlib.Path.home()/'Library/Containers/org.p0deje.Maccy').rglob(name))
     con = sqlite3.connect(db.as_uri()+'?mode=ro', uri=True)
-    for i in range(64):
+    expected = 32 if images else 64
+    before = con.execute('SELECT count(*) FROM ZHISTORYITEM').fetchone()[0]
+    for i in range(expected):
         title = f'maccy-profile-{i:03}-'
-        subprocess.run(['pbcopy'], input=(title.encode()+b'x'*(4*1024*1024-len(title))),check=True)
+        if images:
+            subprocess.run(['/tmp/profile-image', str(i)], check=True)
+        else:
+            subprocess.run(['pbcopy'], input=(title.encode()+b'x'*(4*1024*1024-len(title))),check=True)
         for retry in range(90):
-            if con.execute('SELECT count(*) FROM ZHISTORYITEM WHERE ZTITLE LIKE ?', (title+'%',)).fetchone()[0]: break
+            count = con.execute('SELECT count(*) FROM ZHISTORYITEM').fetchone()[0] - before
+            if count == i + 1: break
             time.sleep(.25)
         else: raise RuntimeError('Capture missing '+title)
-    time.sleep(10)
-    count = con.execute("SELECT count(*) FROM ZHISTORYITEM WHERE ZTITLE LIKE 'maccy-profile-%'").fetchone()[0]
-    assert count == 64, count
-    print('MACCY_FOOTPRINT',version,'items',count,'empty_MiB',empty,'loaded_MiB',samples(),flush=True)
+    time.sleep(20)
+    print('MACCY_FOOTPRINT',version,'images' if images else 'text','items',count,'empty_MiB',empty,'loaded_MiB',samples(),flush=True)
+    p.terminate(); p.wait(timeout=20)
+    p = subprocess.Popen([exe, '-SUEnableAutomaticChecks', 'NO'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    time.sleep(15)
+    print('MACCY_RESTART',version,'reopened_MiB',samples(),flush=True)
 finally:
     p.terminate()

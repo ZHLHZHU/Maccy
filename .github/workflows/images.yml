@@ -1,0 +1,26 @@
+name: Profile clipboard images
+on:
+  push:
+    branches: [ci/maccy-image-profile]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  images:
+    runs-on: xcode-27
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [baseline, refactor]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Maccy-${{ matrix.version }}
+          run-id: 47745187278
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/artifact
+      - run: |
+          ditto -xk "$RUNNER_TEMP/artifact/Maccy.zip" "$RUNNER_TEMP/profile"
+          swiftc -O scripts/profile-image.swift -o /tmp/profile-image
+          python3 scripts/profile-app.py "$RUNNER_TEMP/profile/Maccy.app/Contents/MacOS/Maccy" ${{ matrix.version }} images
